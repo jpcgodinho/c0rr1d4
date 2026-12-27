@@ -82,6 +82,51 @@
       gap: 8px;
     }
 
+    /* Camada de bloqueio de ecrã durante o treino */
+    .lock-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      text-align: center;
+      background: rgba(7, 9, 14, 0.96);
+      backdrop-filter: blur(8px);
+      user-select: none;
+    }
+
+    .lock-overlay.active {
+      display: flex;
+    }
+
+    .lock-clock {
+      font-size: 4.5rem;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+
+    .lock-note {
+      color: var(--muted);
+      font-size: 0.92rem;
+      max-width: 320px;
+    }
+
+    .btn-unlock {
+      margin-top: 14px;
+      padding: 16px 28px;
+      font-size: 1rem;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 800;
+    }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -324,7 +369,7 @@
       border-radius: 999px;
       font-size: 0.82rem;
       font-weight: 600;
-      z-index: 60;
+      z-index: 120;
       display: none;
     }
   </style>
@@ -338,7 +383,8 @@
       </div>
       <div class="topbar-right">
         <div class="pill-protocol">8× 1:00 / 1:30</div>
-        <button class="btn" id="btnOpenSettings" style="padding:7px 11px;font-size:0.78rem;">Config</button>
+        <button type="button" class="btn" id="btnLock" style="padding:7px 11px;font-size:0.78rem;">Lock</button>
+        <button type="button" class="btn" id="btnOpenSettings" style="padding:7px 11px;font-size:0.78rem;">Config</button>
       </div>
     </header>
 
@@ -354,9 +400,9 @@
       </div>
 
       <div class="actions">
-        <button class="btn btn-primary" id="btnStartPause">Iniciar</button>
-        <button class="btn" id="btnSkip">Saltar bloco</button>
-        <button class="btn btn-danger" id="btnReset">Reiniciar</button>
+        <button type="button" class="btn btn-primary" id="btnStartPause">Iniciar</button>
+        <button type="button" class="btn" id="btnSkip">Saltar bloco</button>
+        <button type="button" class="btn btn-danger" id="btnReset">Reiniciar</button>
       </div>
     </section>
 
@@ -386,10 +432,18 @@
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <h2 style="margin:0;">Evolução (Histórico)</h2>
-        <button class="btn" id="btnClearLogs" style="padding:5px 10px;font-size:0.74rem;">Limpar</button>
+        <button type="button" class="btn" id="btnClearLogs" style="padding:5px 10px;font-size:0.74rem;">Limpar</button>
       </div>
       <div id="historyList"></div>
     </section>
+  </div>
+
+  <!-- Camada de bloqueio contra toques acidentais -->
+  <div class="lock-overlay" id="lockOverlay" role="dialog" aria-modal="true" aria-label="Ecrã bloqueado">
+    <div class="phase-badge" id="lockBadge">Pronto</div>
+    <div class="lock-clock" id="lockClock">40:00</div>
+    <div class="lock-note">Bloqueio ativo. Toques acidentais ignorados; o cronómetro, a voz e o Wake Lock continuam ativos.</div>
+    <button type="button" class="btn-unlock" id="btnUnlock">Desbloquear</button>
   </div>
 
   <!-- Painel de Configurações à parte -->
@@ -397,7 +451,7 @@
     <div class="modal-sheet">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
         <h2 style="margin:0;font-size:1.05rem;">Configurações de Áudio e Ecrã</h2>
-        <button class="btn" id="btnCloseSettings" style="padding:6px 12px;">Fechar</button>
+        <button type="button" class="btn" id="btnCloseSettings" style="padding:6px 12px;">Fechar</button>
       </div>
 
       <div class="row-2">
@@ -416,10 +470,10 @@
       </div>
 
       <div class="actions" style="justify-content:flex-start;margin-top:12px;">
-        <button class="btn" id="btnTestVoice">Testar Voz</button>
-        <button class="btn" id="btnToggleBeep">Bips: ON</button>
-        <button class="btn" id="btnToggleCountdown">3-2-1: ON</button>
-        <button class="btn" id="btnWakeLock">Ecrã: Auto</button>
+        <button type="button" class="btn" id="btnTestVoice">Testar Voz</button>
+        <button type="button" class="btn" id="btnToggleBeep">Bips: ON</button>
+        <button type="button" class="btn" id="btnToggleCountdown">3-2-1: ON</button>
+        <button type="button" class="btn" id="btnWakeLock">Ecrã: Auto</button>
       </div>
 
       <div class="meta" id="statusMeta" style="margin-top:12px;">Wake Lock: inativo</div>
@@ -434,6 +488,7 @@
       const mem = {};
       function getStore(k) { try { return localStorage.getItem(k); } catch (_) { return mem[k] || null; } }
       function setStore(k, v) { try { localStorage.setItem(k, v); } catch (_) { mem[k] = v; } }
+
       // Protocolo fixo: 10:00 caminhada inicial + 8x (1:00 correr + 1:30 caminhar) + 10:00 caminhada final = 40:00
       const PHASES = [{ type: 'warm', label: 'Caminhada inicial', say: 'Caminhada inicial', seconds: 600, round: 0 }];
       for (let i = 1; i <= 8; i++) {
@@ -460,6 +515,7 @@
       let remaining = PHASES[0].seconds;
       let elapsedTotal = 0;
       let running = false;
+      let isLocked = false;
       let timerId = null;
       let hasStarted = false;
       let phaseEndTime = 0;
@@ -500,14 +556,13 @@
         }
       }
 
-      // Mantém a sessão de áudio ativa em mobile para ajudar em segundo plano
       function startAudioKeepAlive() {
         const ctx = ensureAudioCtx();
         if (!ctx || silentKeepAlive) return;
         try {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          gain.gain.value = 0.0001; // praticamente inaudível
+          gain.gain.value = 0.0001;
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start();
@@ -584,7 +639,7 @@
         window._jpVoices = voices;
       }
 
-      function speak(text, isCountdown) {
+      function speak(text, isCountdown, fromGesture) {
         if (!isCountdown) {
           chime();
           vibrate([100, 60, 100]);
@@ -605,34 +660,14 @@
             u.volume = 1;
             window.speechSynthesis.speak(u);
           };
-          if (!isCountdown) {
+          if (fromGesture || isCountdown) {
+            if (!isCountdown) window.speechSynthesis.cancel();
+            doSpeak();
+          } else {
             window.speechSynthesis.cancel();
             setTimeout(doSpeak, 60);
-          } else {
-            doSpeak();
           }
         } catch (_) {}
-      }
-
-      function completeWorkout() {
-        clearInterval(timerId);
-        stopAudioKeepAlive();
-        running = false;
-        hasStarted = false;
-        phaseIdx = 0;
-        remaining = PHASES[0].seconds;
-        elapsedTotal = 0;
-        lastCountdownSec = null;
-
-        logs.push({
-          date: new Date().toLocaleDateString('pt-PT'),
-          minutes: 40
-        });
-        saveLogs();
-        renderStatsAndHistory();
-        renderTimer();
-        speak('Treino concluído. Parabéns.');
-        toast('Run JP: treino guardado no histórico!');
       }
 
       function syncElapsedTotal() {
@@ -680,6 +715,17 @@
         if (clock) {
           clock.textContent = fmt(hasStarted ? remaining : TOTAL_WORKOUT_SECONDS);
         }
+
+        const lockBadge = document.getElementById('lockBadge');
+        const lockClock = document.getElementById('lockClock');
+        if (lockBadge && badge) {
+          lockBadge.className = badge.className;
+          lockBadge.textContent = badge.textContent;
+        }
+        if (lockClock && clock) {
+          lockClock.textContent = clock.textContent;
+        }
+
         if (roundText) {
           roundText.textContent = hasStarted
             ? `${phase.label} • Total decorrido: ${fmt(elapsedTotal)} / ${fmt(TOTAL_WORKOUT_SECONDS)}`
@@ -725,17 +771,58 @@
         `).join('');
       }
 
+      function setLocked(lockState) {
+        isLocked = Boolean(lockState);
+        const overlay = document.getElementById('lockOverlay');
+        if (overlay) overlay.classList.toggle('active', isLocked);
+        if (isLocked) {
+          const modal = document.getElementById('settingsModal');
+          if (modal) {
+            modal.classList.remove('open');
+            modal.style.display = 'none';
+          }
+          requestWakeLockSafe();
+          vibrate(60);
+          toast('Ecrã bloqueado contra toques');
+        } else {
+          vibrate([40, 40, 40]);
+          toast('Desbloqueado');
+        }
+        renderTimer();
+      }
+
+      function completeWorkout() {
+        clearInterval(timerId);
+        stopAudioKeepAlive();
+        running = false;
+        hasStarted = false;
+        setLocked(false);
+        phaseIdx = 0;
+        remaining = PHASES[0].seconds;
+        elapsedTotal = 0;
+        lastCountdownSec = null;
+
+        logs.push({
+          date: new Date().toLocaleDateString('pt-PT'),
+          minutes: 40
+        });
+        saveLogs();
+        renderStatsAndHistory();
+        renderTimer();
+        speak('Treino concluído. Parabéns.', false, false);
+        toast('Run JP: treino guardado no histórico!');
+      }
+
       function tick() {
         if (!running) return;
         const now = Date.now();
-        let diff = Math.ceil((phaseEndTime - now) / 1000);
+        const diff = Math.ceil((phaseEndTime - now) / 1000);
 
         if (diff <= 0) {
           if (phaseIdx + 1 >= PHASES.length) {
             completeWorkout();
             return;
           }
-          // Avança corretamente mesmo se o ecrã tiver estado bloqueado
           let overshoot = Math.max(0, -diff);
           let spokeNext = false;
           while (phaseIdx + 1 < PHASES.length) {
@@ -745,7 +832,7 @@
               remaining = nextSec - overshoot;
               phaseEndTime = now + remaining * 1000;
               lastCountdownSec = null;
-              speak(PHASES[phaseIdx].say || PHASES[phaseIdx].label, false);
+              speak(PHASES[phaseIdx].say || PHASES[phaseIdx].label, false, false);
               spokeNext = true;
               break;
             }
@@ -759,7 +846,7 @@
           remaining = diff;
           if (countdownOn && remaining >= 1 && remaining <= 3 && lastCountdownSec !== remaining) {
             lastCountdownSec = remaining;
-            speak(String(remaining), true);
+            speak(String(remaining), true, false);
           }
         }
 
@@ -774,6 +861,9 @@
         }
       });
 
+      document.getElementById('btnLock').addEventListener('click', () => setLocked(true));
+      document.getElementById('btnUnlock').addEventListener('click', () => setLocked(false));
+
       document.getElementById('btnStartPause').addEventListener('click', () => {
         ensureAudioCtx();
         if (!hasStarted) {
@@ -786,7 +876,7 @@
           phaseEndTime = Date.now() + remaining * 1000;
           startAudioKeepAlive();
           requestWakeLockSafe();
-          speak(PHASES[0].say || PHASES[0].label, false);
+          speak(PHASES[0].say || PHASES[0].label, false, true);
           clearInterval(timerId);
           timerId = setInterval(tick, 250);
         } else {
@@ -797,7 +887,7 @@
             requestWakeLockSafe();
             clearInterval(timerId);
             timerId = setInterval(tick, 250);
-            speak('A continuar.', false);
+            speak('A continuar.', false, true);
           } else {
             clearInterval(timerId);
             stopAudioKeepAlive();
@@ -826,7 +916,7 @@
           lastCountdownSec = null;
           phaseEndTime = Date.now() + remaining * 1000;
           syncElapsedTotal();
-          speak(PHASES[phaseIdx].say || PHASES[phaseIdx].label, false);
+          speak(PHASES[phaseIdx].say || PHASES[phaseIdx].label, false, true);
           renderTimer();
         } else {
           completeWorkout();
@@ -838,6 +928,7 @@
         stopAudioKeepAlive();
         running = false;
         hasStarted = false;
+        setLocked(false);
         phaseIdx = 0;
         remaining = PHASES[0].seconds;
         elapsedTotal = 0;
@@ -846,7 +937,7 @@
         toast('Cronómetro reiniciado');
       });
 
-      document.getElementById('btnTestVoice').addEventListener('click', () => speak('Correr 1', false));
+      document.getElementById('btnTestVoice').addEventListener('click', () => speak('Correr 1', false, true));
 
       document.getElementById('btnToggleBeep').addEventListener('click', () => {
         beepOn = !beepOn;
